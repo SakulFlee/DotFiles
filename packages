@@ -1,0 +1,10 @@
+# Packages install.sh installs on Arch Linux (via yay).
+# One per line; # comments and blank lines are ignored.
+# Override at runtime: PKGS="git zsh neovim" sh install.sh
+git
+zsh
+neovim
+oh-my-zsh-git
+zsh-autosuggestions
+zsh-theme-powerlevel10k
+powerline

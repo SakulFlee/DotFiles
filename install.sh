@@ -9,7 +9,12 @@
 #   DOTFILES_REPO  DotFiles repo URL      (default: https://forgejo.sakul-flee.de/SakulFlee/DotFiles.git)
 #   NVIM_REPO      nvim config repo URL   (default: https://forgejo.sakul-flee.de/SakulFlee/neovim-config.git)
 #   DOTFILES_DIR   where DotFiles lives   (default: $HOME/DotFiles)
+#   PKGS           space-separated package list; overrides the `packages` file
 #   NO_PKGS=1      skip package installation
+#
+# On Arch Linux, packages are installed with one `yay -S` call. The list comes
+# from $PKGS, else the `packages` file in this repo, else a built-in default.
+# If yay is missing it is built from the AUR (see https://github.com/Jguer/yay).
 #
 # Run from inside a DotFiles checkout to use it in place (no clone);
 # otherwise the repo is cloned to $DOTFILES_DIR. Safe to re-run.
@@ -29,6 +34,20 @@ DOTFILES_DIR="${DOTFILES_DIR:-$HOME/DotFiles}"
 
 log()  { printf '==> %s\n' "$*"; }
 warn() { printf 'warning: %s\n' "$*" >&2; }
+
+SUDO=""
+[ "$(id -u)" -ne 0 ] && SUDO="sudo"
+
+# --- git (hard requirement: this script clones with it) ------------------------
+if ! command -v git >/dev/null 2>&1; then
+    if [ -f /etc/arch-release ] && command -v pacman >/dev/null 2>&1; then
+        log "git not found; installing via pacman"
+        $SUDO pacman -S --needed --noconfirm git
+    else
+        warn "git is not installed; install it and re-run this script"
+        exit 1
+    fi
+fi
 
 # --- resolve source directory -------------------------------------------------
 # Priority: running inside a checkout > $DOTFILES_DIR > clone into $DOTFILES_DIR
@@ -53,20 +72,41 @@ else
     SRC_DIR="$DOTFILES_DIR"
 fi
 
-# --- packages (Arch only) -----------------------------------------------------
+# --- packages (Arch only, installed via yay) -----------------------------------
+# List resolution: $PKGS env var > `packages` file in this repo > default below.
+DEFAULT_PKGS="git zsh neovim oh-my-zsh-git zsh-autosuggestions zsh-theme-powerlevel10k powerline"
+
+install_yay() {
+    # Build yay from the AUR per https://github.com/Jguer/yay
+    command -v yay >/dev/null 2>&1 && return 0
+    log "yay not found; building it from the AUR"
+    $SUDO pacman -S --needed --noconfirm base-devel || { warn "base-devel install failed; skipping packages"; return 1; }
+    yay_tmp=$(mktemp -d) || { warn "mktemp failed; skipping packages"; return 1; }
+    if git clone --depth 1 https://aur.archlinux.org/yay.git "$yay_tmp/yay" &&
+       (cd "$yay_tmp/yay" && makepkg -si --noconfirm); then
+        rm -rf "$yay_tmp"
+    else
+        rm -rf "$yay_tmp"
+        warn "yay build failed; skipping packages"
+        return 1
+    fi
+    command -v yay >/dev/null 2>&1 || { warn "yay not on PATH after install"; return 1; }
+}
+
 install_arch_packages() {
     [ -f /etc/arch-release ] || { warn "not Arch Linux; skipping packages"; return; }
     command -v pacman >/dev/null 2>&1 || { warn "pacman not found; skipping packages"; return; }
-    SUDO=""
-    [ "$(id -u)" -ne 0 ] && SUDO="sudo"
-    for pkg in git zsh neovim oh-my-zsh zsh-autosuggestions zsh-theme-powerlevel10k powerline; do
-        if pacman -Si "$pkg" >/dev/null 2>&1; then
-            log "installing package: $pkg"
-            $SUDO pacman -S --needed --noconfirm "$pkg" || warn "failed to install $pkg (continuing)"
-        else
-            warn "package not in sync repos: $pkg (skipping)"
-        fi
-    done
+
+    if [ -z "${PKGS:-}" ] && [ -f "$SRC_DIR/packages" ]; then
+        PKGS=$(sed -e 's/#.*//' -e '/^[[:space:]]*$/d' "$SRC_DIR/packages" | tr '\n' ' ')
+    fi
+    PKGS="${PKGS:-$DEFAULT_PKGS}"
+
+    install_yay || return
+
+    log "installing packages: $PKGS"
+    # Unquoted $PKGS is intentional: one big yay -S call with the whole list.
+    yay -S --needed --noconfirm $PKGS || warn "yay reported failures; check the output above"
 }
 
 if [ "${NO_PKGS:-0}" = "1" ]; then
