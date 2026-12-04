@@ -1,0 +1,3 @@
+[submodule "nvim"]
+	path = nvim
+	url = https://forgejo.sakul-flee.de/SakulFlee/neovim-config.git
