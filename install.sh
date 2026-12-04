@@ -74,7 +74,16 @@ fi
 
 # --- packages (Arch only, installed via yay) -----------------------------------
 # List resolution: $PKGS env var > `packages` file in this repo > default below.
-DEFAULT_PKGS="git zsh neovim oh-my-zsh-git zsh-autosuggestions zsh-theme-powerlevel10k powerline"
+# Fallback list, one package per line (unquoted expansion splits it into args).
+DEFAULT_PKGS="
+git
+zsh
+neovim
+oh-my-zsh-git
+zsh-autosuggestions
+zsh-theme-powerlevel10k
+powerline
+"
 
 install_yay() {
     # Build yay from the AUR per https://github.com/Jguer/yay
