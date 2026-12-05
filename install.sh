@@ -141,8 +141,34 @@ link_file() {
     fi
 }
 
+# copy_file <src> <dst> <mode>: install a managed regular file and back up any
+# existing file or symlink that differs. Identical files are left in place.
+copy_file() {
+    src=$1; dst=$2; mode=${3:-600}
+    mkdir -p "$(dirname -- "$dst")"
+    if [ -f "$dst" ] && cmp -s "$src" "$dst"; then
+        chmod "$mode" "$dst"
+        return
+    fi
+    if [ -e "$dst" ] || [ -L "$dst" ]; then
+        bak="$dst.bak.$(date +%Y%m%d%H%M%S)"
+        warn "backing up $dst -> $bak"
+        mv "$dst" "$bak"
+    fi
+    cp "$src" "$dst"
+    chmod "$mode" "$dst"
+}
+
 link_file "$SRC_DIR/zshrc"    "$HOME/.zshrc"
 link_file "$SRC_DIR/p10k.zsh" "$HOME/.p10k.zsh"
+
+# --- GPG agent ----------------------------------------------------------------
+mkdir -p "$HOME/.gnupg"
+chmod 700 "$HOME/.gnupg"
+copy_file "$SRC_DIR/gnupg/gpg-agent.conf" "$HOME/.gnupg/gpg-agent.conf" 600
+if command -v gpgconf >/dev/null 2>&1; then
+    gpgconf --reload gpg-agent || warn "could not reload gpg-agent; settings apply next time it starts"
+fi
 
 # --- nvim config --------------------------------------------------------------
 NVIM_DIR="$HOME/.config/nvim"
