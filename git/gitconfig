@@ -1,0 +1,9 @@
+# Git settings managed by install.sh, applied with `git config --global`.
+# Format: <key> <value>, one per line. Other ~/.gitconfig entries are untouched.
+user.name SakulFlee
+user.email dev@sakul-flee.de
+user.signingkey 93842616D9E2EF9B41078EB833CC460FF18CDFFC
+commit.gpgsign true
+tag.gpgsign true
+init.defaultBranch main
+pull.rebase true

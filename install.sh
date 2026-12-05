@@ -16,6 +16,9 @@
 # from $PKGS, else the `packages` file in this repo, else a built-in default.
 # If yay is missing it is built from the AUR (see https://github.com/Jguer/yay).
 #
+# Git settings are applied from git/gitconfig (one `<key> <value>` per line);
+# GPG agent settings are copied from gnupg/gpg-agent.conf.
+#
 # Run from inside a DotFiles checkout to use it in place (no clone);
 # otherwise the repo is cloned to $DOTFILES_DIR. Safe to re-run.
 #
@@ -168,6 +171,35 @@ chmod 700 "$HOME/.gnupg"
 copy_file "$SRC_DIR/gnupg/gpg-agent.conf" "$HOME/.gnupg/gpg-agent.conf" 600
 if command -v gpgconf >/dev/null 2>&1; then
     gpgconf --reload gpg-agent || warn "could not reload gpg-agent; settings apply next time it starts"
+fi
+
+# --- git config ---------------------------------------------------------------
+# Applies only the keys listed in git/gitconfig; everything else in
+# ~/.gitconfig is left untouched. Same value as before => no change.
+GITCONF="$SRC_DIR/git/gitconfig"
+git_set() {
+    key=$1; val=$2
+    if [ "$(git config --global --get "$key" 2>/dev/null || true)" = "$val" ]; then
+        return
+    fi
+    log "git config --global $key = $val"
+    git config --global --replace-all "$key" "$val"
+}
+
+if [ -f "$GITCONF" ]; then
+    while IFS=' ' read -r key val; do
+        case $key in '' | '#'*) continue ;; esac
+        [ -n "$val" ] && git_set "$key" "$val"
+    done < "$GITCONF"
+fi
+
+if [ "$(git config --global --get commit.gpgsign 2>/dev/null || true)" = "true" ] \
+   && command -v gpg >/dev/null 2>&1; then
+    signing_key=$(git config --global --get user.signingkey 2>/dev/null || true)
+    if [ -n "$signing_key" ] \
+       && ! gpg --list-secret-keys "$signing_key" >/dev/null 2>&1; then
+        warn "commit.gpgsign is on but secret key $signing_key is not in the keyring; signed commits will fail"
+    fi
 fi
 
 # --- nvim config --------------------------------------------------------------
