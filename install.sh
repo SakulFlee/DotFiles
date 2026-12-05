@@ -6,8 +6,8 @@
 #   sh install.sh <dotfiles-repo-url>    # override the DotFiles repo URL
 #
 # Environment overrides (e.g. to switch Git instances):
-#   DOTFILES_REPO  DotFiles repo URL      (default: https://forgejo.sakul-flee.de/SakulFlee/DotFiles.git)
-#   NVIM_REPO      nvim config repo URL   (default: https://forgejo.sakul-flee.de/SakulFlee/neovim-config.git)
+#   DOTFILES_REPO  DotFiles repo URL      (default: https://gitlab.com/SakulFlee/DotFiles.git)
+#   NVIM_REPO      nvim config repo URL   (default: https://gitlab.com/SakulFlee/NeoVim-Config.git)
 #   DOTFILES_DIR   where DotFiles lives   (default: $HOME/DotFiles)
 #   PKGS           space-separated package list; overrides the `packages` file
 #   NO_PKGS=1      skip package installation
@@ -20,12 +20,12 @@
 # otherwise the repo is cloned to $DOTFILES_DIR. Safe to re-run.
 #
 # From a fresh machine (public repo):
-#   curl -sL https://forgejo.sakul-flee.de/SakulFlee/DotFiles/raw/branch/main/install.sh | sh
+#   curl -sL https://gitlab.com/SakulFlee/DotFiles/-/raw/main/install.sh | sh
 
 set -eu
 
-DOTFILES_REPO_DEFAULT="https://forgejo.sakul-flee.de/SakulFlee/DotFiles.git"
-NVIM_REPO_DEFAULT="https://forgejo.sakul-flee.de/SakulFlee/neovim-config.git"
+DOTFILES_REPO_DEFAULT="https://gitlab.com/SakulFlee/DotFiles.git"
+NVIM_REPO_DEFAULT="https://gitlab.com/SakulFlee/NeoVim-Config.git"
 
 [ $# -ge 1 ] && DOTFILES_REPO="$1"
 DOTFILES_REPO="${DOTFILES_REPO:-$DOTFILES_REPO_DEFAULT}"
