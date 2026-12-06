@@ -304,10 +304,20 @@ homelab_unlock() {
 # Git functions
 pr() {
   local n="$1"
-  git fetch origin "+refs/pull/${n}/head:refs/remotes/origin/pr-${n}"
-  git switch -C "pr-${n}" "refs/remotes/origin/pr-${n}"
+
+  # OLD for Forgejo:
+  # git fetch origin "+refs/pull/${n}/head:refs/remotes/origin/pr-${n}"
+  # git switch -C "pr-${n}" "refs/remotes/origin/pr-${n}"
+  
+  # NEW for GitLab:
+  git fetch
+  git switch -C "pr-${n}" "origin/pr-${n}"
 }
-alias main='git switch main'
+
+main() {
+  git fetch
+  git switch -C "main" "origin/main"
+}
 
 alias g='git'
 alias c='cargo'
