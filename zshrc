@@ -302,21 +302,56 @@ homelab_unlock() {
 }
 
 # Git functions
+
+# Print the path of the worktree that has the given local branch checked out.
+_worktree_for_branch() {
+  git worktree list --porcelain | awk -v ref="refs/heads/$1" '
+    /^worktree / { wt = substr($0, 10) }
+    /^branch / && $2 == ref { print wt; exit }
+  '
+}
+
+# Switch to origin/<branch>, unless a worktree already has <branch> checked
+# out, in which case just cd into that worktree (git would refuse to switch).
+_switch_or_enter_worktree() {
+  local branch="$1" wt target prefix
+  wt="$(_worktree_for_branch "$branch")"
+
+  if [[ -n "$wt" && -d "$wt" ]]; then
+    if [[ "${PWD:A}" != "${wt:A}" && "${PWD:A}" != "${wt:A}"/* ]]; then
+      # Keep the current subdirectory (e.g. Examples/) if the worktree has it.
+      prefix="$(git rev-parse --show-prefix 2>/dev/null)"
+      prefix="${prefix%/}"
+      if [[ -n "$prefix" && -d "${wt:A}/${prefix}" ]]; then
+        target="${wt:A}/${prefix}"
+      else
+        target="${wt:A}"
+      fi
+
+      cd "$target" || return
+      echo "→ switched to worktree: $target"
+      return 0
+    fi
+  fi
+
+  git switch -C "$branch" "origin/${branch}"
+}
+
 pr() {
   local n="$1"
 
   # OLD for Forgejo:
   # git fetch origin "+refs/pull/${n}/head:refs/remotes/origin/pr-${n}"
   # git switch -C "pr-${n}" "refs/remotes/origin/pr-${n}"
-  
+
   # NEW for GitLab:
   git fetch
-  git switch -C "pr-${n}" "origin/pr-${n}"
+  _switch_or_enter_worktree "pr-${n}"
 }
 
 main() {
   git fetch
-  git switch -C "main" "origin/main"
+  _switch_or_enter_worktree main
 }
 
 alias g='git'
