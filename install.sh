@@ -146,8 +146,10 @@ link_file() {
 
 # copy_file <src> <dst> <mode>: install a managed regular file and back up any
 # existing file or symlink that differs. Identical files are left in place.
+# Sets COPY_CHANGED=1 when the target was (re)written.
 copy_file() {
     src=$1; dst=$2; mode=${3:-600}
+    COPY_CHANGED=0
     mkdir -p "$(dirname -- "$dst")"
     if [ -f "$dst" ] && cmp -s "$src" "$dst"; then
         chmod "$mode" "$dst"
@@ -160,16 +162,20 @@ copy_file() {
     fi
     cp "$src" "$dst"
     chmod "$mode" "$dst"
+    COPY_CHANGED=1
 }
 
 link_file "$SRC_DIR/zshrc"    "$HOME/.zshrc"
 link_file "$SRC_DIR/p10k.zsh" "$HOME/.p10k.zsh"
 
 # --- GPG agent ----------------------------------------------------------------
+# Reloading gpg-agent flushes its passphrase cache (SIGHUP), so only do it
+# when the config actually changed.
 mkdir -p "$HOME/.gnupg"
 chmod 700 "$HOME/.gnupg"
 copy_file "$SRC_DIR/gnupg/gpg-agent.conf" "$HOME/.gnupg/gpg-agent.conf" 600
-if command -v gpgconf >/dev/null 2>&1; then
+if [ "$COPY_CHANGED" = 1 ] && command -v gpgconf >/dev/null 2>&1; then
+    log "gpg-agent.conf changed; reloading gpg-agent (passphrase cache is flushed)"
     gpgconf --reload gpg-agent || warn "could not reload gpg-agent; settings apply next time it starts"
 fi
 
