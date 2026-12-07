@@ -11,13 +11,21 @@
 #   DOTFILES_DIR   where DotFiles lives   (default: $HOME/DotFiles)
 #   PKGS           space-separated package list; overrides the `packages` file
 #   NO_PKGS=1      skip package installation
+#   NO_CONFLICT_RESOLVE=1
+#                  fail on package conflicts instead of removing the old package
+#   NO_RUSTUP_TOOLCHAIN=1
+#                  leave rustup without a default toolchain
 #
-# On Arch Linux, packages are installed with one `yay -S` call. The list comes
-# from $PKGS, else the `packages` file in this repo, else a built-in default.
+# On Arch Linux, packages are installed with `yay -S`. The list comes from
+# $PKGS, else the `packages` file in this repo, else a built-in default.
 # If yay is missing it is built from the AUR (see https://github.com/Jguer/yay).
 #
+# If pacman reports a package conflict (e.g. rust -> rustup), the conflicting
+# installed package is removed with `pacman -Rdd` and the install is retried.
+#
 # Git settings are applied from git/gitconfig (one `<key> <value>` per line);
-# GPG agent settings are copied from gnupg/gpg-agent.conf.
+# GPG agent settings are copied from gnupg/gpg-agent.conf. User units from
+# systemd/user/ are linked into ~/.config/systemd/user and enabled.
 #
 # Run from inside a DotFiles checkout to use it in place (no clone);
 # otherwise the repo is cloned to $DOTFILES_DIR. Safe to re-run.
@@ -34,6 +42,7 @@ NVIM_REPO_DEFAULT="https://gitlab.com/SakulFlee/NeoVim-Config.git"
 DOTFILES_REPO="${DOTFILES_REPO:-$DOTFILES_REPO_DEFAULT}"
 NVIM_REPO="${NVIM_REPO:-$NVIM_REPO_DEFAULT}"
 DOTFILES_DIR="${DOTFILES_DIR:-$HOME/DotFiles}"
+XDG_CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
 
 log()  { printf '==> %s\n' "$*"; }
 warn() { printf 'warning: %s\n' "$*" >&2; }
@@ -105,6 +114,101 @@ install_yay() {
     command -v yay >/dev/null 2>&1 || { warn "yay not on PATH after install"; return 1; }
 }
 
+# install_packages <pkgs>
+# Install the whole list with yay. Pacman aborts the transaction when a
+# requested package conflicts with an installed one (rust -> rustup is the
+# classic case). With --noconfirm pacman still prints the conflict prompt:
+#   "... are in conflict. Remove rust? [y/N]"
+# so we remove the package it offered to remove (-dd skips reverse deps, like
+# the manual migration) and retry. This is generic: no package names are
+# hardcoded, and versioned conflicts/provides/AUR packages are handled by
+# pacman itself.
+install_packages() {
+    pkgs=$1
+    attempt=0
+
+    while [ "$attempt" -lt 10 ]; do
+        attempt=$((attempt + 1))
+        out=$(mktemp) || { warn "mktemp failed"; return 1; }
+        rcfile=$(mktemp) || { rm -f "$out"; warn "mktemp failed"; return 1; }
+
+        log "installing packages (attempt $attempt): $pkgs"
+        # LC_ALL=C keeps pacman's conflict messages parseable.
+        ( if LC_ALL=C yay -S --needed --noconfirm $pkgs 2>&1; then
+              echo 0 >"$rcfile"
+          else
+              echo $? >"$rcfile"
+          fi ) | tee "$out"
+
+        rc=$(cat "$rcfile")
+        rm -f "$rcfile"
+        if [ "$rc" -eq 0 ]; then
+            rm -f "$out"
+            return 0
+        fi
+
+        # Pull out the package from "Remove <pkg>? [y/N]"; pacman picks the
+        # side that has to go, so we do not have to reason about direction.
+        remove=$(sed -n 's/.* are in conflict.* Remove \([^ ?]*\)[?].*/\1/p' "$out" | sort -u)
+        if [ -z "$remove" ]; then
+            rm -f "$out"
+            warn "package installation failed; see output above"
+            return 1
+        fi
+
+        for p in $remove; do
+            case " $pkgs " in
+                *" $p "*)
+                    warn "cannot resolve: $p is both requested and conflicting"
+                    rm -f "$out"
+                    return 1
+                    ;;
+            esac
+        done
+
+        if [ "${NO_CONFLICT_RESOLVE:-0}" = "1" ]; then
+            warn "conflict with:$remove (NO_CONFLICT_RESOLVE=1; not removing)"
+            rm -f "$out"
+            return 1
+        fi
+
+        warn "removing conflicting package(s):$remove"
+        $SUDO pacman -Rdd --noconfirm $remove || { rm -f "$out"; return 1; }
+        rm -f "$out"
+    done
+
+    warn "could not resolve package conflicts after $attempt attempts"
+    return 1
+}
+
+# The Arch rustup package provides rustc/cargo but no toolchain. After a
+# rust -> rustup migration this is the second half of the manual fix.
+ensure_rustup_toolchain() {
+    case " $PKGS " in
+        *" rustup "*) ;;
+        *) return 0 ;;
+    esac
+    command -v rustup >/dev/null 2>&1 || return 0
+    rustup show active-toolchain >/dev/null 2>&1 && return 0
+
+    if [ "${NO_RUSTUP_TOOLCHAIN:-0}" = "1" ]; then
+        warn "rustup has no default toolchain; run: rustup default stable"
+        return 0
+    fi
+
+    # No default set. Reuse an installed toolchain if there is one (no
+    # download); otherwise install stable.
+    toolchain=$(rustup toolchain list 2>/dev/null | awk 'NR == 1 && $1 != "no" { print $1 }')
+    if [ -n "$toolchain" ]; then
+        log "setting default Rust toolchain to $toolchain"
+        rustup default "$toolchain" || warn "could not set default toolchain to $toolchain"
+        return 0
+    fi
+
+    log "no Rust toolchain installed; installing stable"
+    rustup default stable || warn "could not install stable toolchain; run: rustup default stable"
+}
+
 install_arch_packages() {
     [ -f /etc/arch-release ] || { warn "not Arch Linux; skipping packages"; return; }
     command -v pacman >/dev/null 2>&1 || { warn "pacman not found; skipping packages"; return; }
@@ -116,9 +220,8 @@ install_arch_packages() {
 
     install_yay || return
 
-    log "installing packages: $PKGS"
-    # Unquoted $PKGS is intentional: one big yay -S call with the whole list.
-    yay -S --needed --noconfirm $PKGS || warn "yay reported failures; check the output above"
+    install_packages "$PKGS" || { warn "yay reported failures; check the output above"; return; }
+    ensure_rustup_toolchain
 }
 
 if [ "${NO_PKGS:-0}" = "1" ]; then
@@ -167,6 +270,34 @@ copy_file() {
 
 link_file "$SRC_DIR/zshrc"    "$HOME/.zshrc"
 link_file "$SRC_DIR/p10k.zsh" "$HOME/.p10k.zsh"
+
+# --- systemd user units -------------------------------------------------------
+# Units live in systemd/user/ and are symlinked into the user unit directory.
+for unit in "$SRC_DIR"/systemd/user/*.service; do
+    [ -e "$unit" ] || continue
+    link_file "$unit" "$XDG_CONFIG_HOME/systemd/user/$(basename "$unit")"
+done
+
+# LAN Mouse runs as a headless user service inside the graphical session. Its
+# config is machine-specific and stays local; see lan-mouse/config.example.toml.
+if command -v systemctl >/dev/null 2>&1; then
+    systemctl --user daemon-reload || warn "could not reload user systemd units"
+
+    if [ -f "$SRC_DIR/systemd/user/lan-mouse.service" ]; then
+        systemctl --user enable lan-mouse.service || warn "could not enable lan-mouse.service"
+
+        if [ ! -f "$XDG_CONFIG_HOME/lan-mouse/config.toml" ]; then
+            warn "no LAN Mouse config; see $SRC_DIR/lan-mouse/config.example.toml"
+        elif systemctl --user is-active --quiet lan-mouse.service; then
+            log "lan-mouse.service is already running"
+        elif command -v pgrep >/dev/null 2>&1 && pgrep -u "$(id -u)" -x lan-mouse >/dev/null 2>&1; then
+            warn "lan-mouse is already running (probably the GUI); close it, then run:"
+            warn "  systemctl --user restart lan-mouse.service"
+        elif systemctl --user is-active --quiet graphical-session.target; then
+            systemctl --user start lan-mouse.service || warn "could not start lan-mouse.service"
+        fi
+    fi
+fi
 
 # --- GPG agent ----------------------------------------------------------------
 # Reloading gpg-agent flushes its passphrase cache (SIGHUP), so only do it

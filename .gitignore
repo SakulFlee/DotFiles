@@ -1,0 +1,4 @@
+# Machine-specific LAN Mouse config and private keys must stay local.
+lan-mouse/*.toml
+!lan-mouse/config.example.toml
+lan-mouse/*.pem

@@ -1,0 +1,28 @@
+# Example Lan Mouse config. Copy this to ~/.config/lan-mouse/config.toml and
+# edit it on each machine. install.sh deliberately does not manage the real
+# config: it is machine-specific and this repository is public.
+#
+# The private key ~/.config/lan-mouse/lan-mouse.pem must stay on the machine
+# and must never be committed.
+
+# Key chord that releases the mouse back to this machine.
+release_bind = [ "KeyA", "KeyS", "KeyD", "KeyF" ]
+
+# Optional, defaults to 4242.
+port = 4242
+
+# TLS fingerprints accepted from peers. The GUI/CLI writes these after the
+# first pairing; copy the real values from the working machine.
+[authorized_fingerprints]
+"00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00:00" = "peer-name"
+
+[[clients]]
+# left | right | top | bottom
+position = "top"
+# Hostname or IP of the peer.
+hostname = "peer-hostname"
+# Optional fixed addresses (useful with several interfaces or Tailscale).
+ips = []
+# Connect immediately when the daemon starts; recommended for the systemd
+# service, otherwise the service runs but stays idle until activated.
+activate_on_startup = true
