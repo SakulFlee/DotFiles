@@ -234,8 +234,14 @@ install_arch_packages() {
 # tailscaled is a system service; the systray is a user unit. MagicDNS is a
 # tailnet-wide setting, so only the local "accept DNS" preference is enforced.
 install_tailscale() {
-    command -v tailscale >/dev/null 2>&1 || return 0
-    command -v systemctl >/dev/null 2>&1 || return 0
+    if ! command -v tailscale >/dev/null 2>&1; then
+        warn "tailscale is not installed; skipping Tailscale setup"
+        return 0
+    fi
+    if ! command -v systemctl >/dev/null 2>&1; then
+        warn "systemctl not found; skipping Tailscale setup"
+        return 0
+    fi
 
     if ! systemctl is-enabled --quiet tailscaled.service 2>/dev/null; then
         log "enabling tailscaled.service"
@@ -245,13 +251,17 @@ install_tailscale() {
     if ! systemctl is-active --quiet tailscaled.service 2>/dev/null; then
         log "starting tailscaled.service"
         $SUDO systemctl start tailscaled.service \
-            || { warn "could not start tailscaled.service"; return; }
+            || { warn "could not start tailscaled.service; run: sudo systemctl status tailscaled"; return; }
+    else
+        log "tailscaled.service is already running"
     fi
 
     # Let the desktop user control tailscaled without sudo. The systray needs
-    # this for actions beyond simply displaying the current state.
+    # this for actions beyond simply displaying the current state. Older
+    # Tailscale versions clear this preference during login, so the login
+    # command below also carries --operator.
     $SUDO tailscale set --operator="$(id -un)" >/dev/null 2>&1 \
-        || warn "could not set the Tailscale operator to $(id -un)"
+        || warn "could not set the Tailscale operator; run: sudo tailscale set --operator=$(id -un)"
 
     if tailscale status --json 2>/dev/null | grep -q '"BackendState": *"Running"'; then
         tailscale set --accept-dns=true >/dev/null 2>&1 \
@@ -263,7 +273,7 @@ install_tailscale() {
         fi
     else
         warn "Tailscale is not logged in; finish setup with:"
-        warn "  sudo tailscale up --accept-dns=true"
+        warn "  sudo tailscale up --operator=$(id -un) --accept-dns=true"
         warn "MagicDNS is used automatically once it is enabled in the tailnet admin console."
     fi
 }
@@ -271,7 +281,9 @@ install_tailscale() {
 if [ "${NO_PKGS:-0}" = "1" ]; then
     log "NO_PKGS=1; skipping package installation"
 else
-    install_arch_packages
+    # A failed package transaction should not prevent the rest of the setup
+    # (Tailscale, units, GPG, git, nvim) from being applied.
+    install_arch_packages || warn "package installation failed; continuing with the existing packages"
 fi
 
 install_tailscale
