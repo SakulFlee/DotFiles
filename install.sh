@@ -27,6 +27,11 @@
 # GPG agent settings are copied from gnupg/gpg-agent.conf. User units from
 # systemd/user/ are linked into ~/.config/systemd/user and enabled.
 #
+# Tailscale is installed with tailscaled enabled and running. Its systray
+# starts with the graphical session; MagicDNS acceptance is enabled for the
+# local client. Logging in (`tailscale up`) and enabling MagicDNS for the
+# tailnet are interactive/admin-console steps and are only reported.
+#
 # Run from inside a DotFiles checkout to use it in place (no clone);
 # otherwise the repo is cloned to $DOTFILES_DIR. Safe to re-run.
 #
@@ -95,6 +100,7 @@ oh-my-zsh-git
 zsh-autosuggestions
 zsh-theme-powerlevel10k
 powerline
+tailscale
 "
 
 install_yay() {
@@ -224,11 +230,51 @@ install_arch_packages() {
     ensure_rustup_toolchain
 }
 
+# Set up as much of Tailscale as possible without the interactive login.
+# tailscaled is a system service; the systray is a user unit. MagicDNS is a
+# tailnet-wide setting, so only the local "accept DNS" preference is enforced.
+install_tailscale() {
+    command -v tailscale >/dev/null 2>&1 || return 0
+    command -v systemctl >/dev/null 2>&1 || return 0
+
+    if ! systemctl is-enabled --quiet tailscaled.service 2>/dev/null; then
+        log "enabling tailscaled.service"
+        $SUDO systemctl enable tailscaled.service \
+            || { warn "could not enable tailscaled.service"; return; }
+    fi
+    if ! systemctl is-active --quiet tailscaled.service 2>/dev/null; then
+        log "starting tailscaled.service"
+        $SUDO systemctl start tailscaled.service \
+            || { warn "could not start tailscaled.service"; return; }
+    fi
+
+    # Let the desktop user control tailscaled without sudo. The systray needs
+    # this for actions beyond simply displaying the current state.
+    $SUDO tailscale set --operator="$(id -un)" >/dev/null 2>&1 \
+        || warn "could not set the Tailscale operator to $(id -un)"
+
+    if tailscale status --json 2>/dev/null | grep -q '"BackendState": *"Running"'; then
+        tailscale set --accept-dns=true >/dev/null 2>&1 \
+            || warn "could not enable Tailscale DNS acceptance"
+        if tailscale dns status 2>/dev/null | grep -q 'MagicDNS: enabled'; then
+            log "MagicDNS is enabled"
+        else
+            warn "MagicDNS is not enabled tailnet-wide; enable it at https://login.tailscale.com/admin/dns"
+        fi
+    else
+        warn "Tailscale is not logged in; finish setup with:"
+        warn "  sudo tailscale up --accept-dns=true"
+        warn "MagicDNS is used automatically once it is enabled in the tailnet admin console."
+    fi
+}
+
 if [ "${NO_PKGS:-0}" = "1" ]; then
     log "NO_PKGS=1; skipping package installation"
 else
     install_arch_packages
 fi
+
+install_tailscale
 
 # --- symlinks -----------------------------------------------------------------
 # link_file <src> <dest>: symlink, backing up any existing real file.
@@ -295,6 +341,26 @@ if command -v systemctl >/dev/null 2>&1; then
             warn "  systemctl --user restart lan-mouse.service"
         elif systemctl --user is-active --quiet graphical-session.target; then
             systemctl --user start lan-mouse.service || warn "could not start lan-mouse.service"
+        fi
+    fi
+
+    # The systray unit is managed here instead of by
+    # `tailscale configure systray`, whose generated unit starts from
+    # default.target and can run before the desktop's tray is ready.
+    if [ -f "$SRC_DIR/systemd/user/tailscale-systray.service" ] \
+       && command -v tailscale >/dev/null 2>&1; then
+        # Drop links from an older `tailscale configure systray` run, then
+        # enable the graphical-session unit.
+        systemctl --user disable tailscale-systray.service >/dev/null 2>&1 || true
+        systemctl --user enable tailscale-systray.service \
+            || warn "could not enable tailscale-systray.service"
+
+        if systemctl --user is-active --quiet tailscale-systray.service; then
+            systemctl --user restart tailscale-systray.service \
+                || warn "could not restart tailscale-systray.service"
+        elif systemctl --user is-active --quiet graphical-session.target; then
+            systemctl --user start tailscale-systray.service \
+                || warn "could not start tailscale-systray.service"
         fi
     fi
 fi
