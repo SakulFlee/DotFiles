@@ -122,12 +122,26 @@ install_kde() {
         return 0
     fi
 
+    # Set the default dock favourites only on the first run (or when explicitly
+    # requested); otherwise preserve whatever the user has configured.
+    kde_favorites_marker="${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles/kde-layout.applied"
+    if [ "${REPLACE_FAVORITES:-0}" = "1" ] || [ ! -f "$kde_favorites_marker" ]; then
+        replace_favorites=true
+    else
+        replace_favorites=false
+    fi
+
     log "KDE: applying Plasma panel layout"
-    plasma_layout=$(cat "$SRC_DIR/kde/plasma-layout.js")
+    plasma_layout=$(sed "s/__REPLACE_FAVORITES__/$replace_favorites/" \
+        "$SRC_DIR/kde/plasma-layout.js")
     if ! plasma_layout_out=$(qdbus6 org.kde.plasmashell /PlasmaShell \
         org.kde.PlasmaShell.evaluateScript "$plasma_layout" 2>&1); then
         warn "KDE: failed to apply Plasma panel layout: $plasma_layout_out"
-    elif [ -n "$plasma_layout_out" ]; then
-        log "KDE: $plasma_layout_out"
+    else
+        mkdir -p "$(dirname -- "$kde_favorites_marker")"
+        : > "$kde_favorites_marker"
+        if [ -n "$plasma_layout_out" ]; then
+            log "KDE: $plasma_layout_out"
+        fi
     fi
 }

@@ -2,14 +2,17 @@
 # install.sh -- bootstrap dotfiles on a machine.
 #
 # Usage:
-#   sh install.sh                        # defaults (see below)
-#   sh install.sh <dotfiles-repo-url>    # override the DotFiles repo URL
+#   sh install.sh                          # defaults (see below)
+#   sh install.sh --replace-favorites      # reset KDE dock favourites
+#   sh install.sh <dotfiles-repo-url>      # override the DotFiles repo URL
 #
 # Environment overrides (e.g. to switch Git instances):
 #   DOTFILES_REPO  DotFiles repo URL      (default: https://gitlab.com/SakulFlee/DotFiles.git)
 #   NVIM_REPO      nvim config repo URL   (default: https://gitlab.com/SakulFlee/NeoVim-Config.git)
 #   DOTFILES_DIR   where DotFiles lives   (default: $HOME/DotFiles)
 #   PKGS           space-separated package list; overrides the `packages` file
+#   REPLACE_FAVORITES=1
+#                  same as --replace-favorites
 #   NO_PKGS=1      skip package installation
 #   NO_CONFLICT_RESOLVE=1
 #                  fail on package conflicts instead of removing the old package
@@ -37,7 +40,8 @@
 # On KDE Plasma, the default terminal is set to Alacritty, Ctrl+Alt+T launches
 # Alacritty, Meta+# toggles the microphone, the top-right Show Desktop hot
 # corner is disabled, and the panels are recreated as a top bar plus an
-# app-only bottom dock (see kde/plasma-layout.js).
+# app-only bottom dock (see kde/plasma-layout.js). Dock favourites are set on
+# the first run and then preserved; pass --replace-favorites to reset them.
 #
 # Run from inside a DotFiles checkout to use it in place (no clone);
 # otherwise the repo is cloned to $DOTFILES_DIR. Safe to re-run.
@@ -50,7 +54,22 @@ set -eu
 DOTFILES_REPO_DEFAULT="https://gitlab.com/SakulFlee/DotFiles.git"
 NVIM_REPO_DEFAULT="https://gitlab.com/SakulFlee/NeoVim-Config.git"
 
-[ $# -ge 1 ] && DOTFILES_REPO="$1"
+REPLACE_FAVORITES="${REPLACE_FAVORITES:-0}"
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --replace-favorites)
+            REPLACE_FAVORITES=1
+            ;;
+        --*)
+            printf 'unknown option: %s\n' "$1" >&2
+            exit 2
+            ;;
+        *)
+            DOTFILES_REPO="$1"
+            ;;
+    esac
+    shift
+done
 DOTFILES_REPO="${DOTFILES_REPO:-$DOTFILES_REPO_DEFAULT}"
 NVIM_REPO="${NVIM_REPO:-$NVIM_REPO_DEFAULT}"
 DOTFILES_DIR="${DOTFILES_DIR:-$HOME/DotFiles}"
