@@ -51,19 +51,10 @@ dock.opacity = "adaptive";
 var tasks = dock.addWidget("org.kde.plasma.icontasks");
 tasks.currentConfigGroup = ["General"];
 tasks.writeConfig("launchers", [
-    "preferred://filemanager",
+    "applications:org.kde.dolphin.desktop",
     "applications:waterfox.desktop",
     "applications:org.mozilla.Thunderbird.desktop",
-    "applications:app.fluxer.FluxerDesktop.desktop",
-    "applications:zapfast.desktop",
-    "applications:obsidian.desktop",
-    "applications:discord.desktop",
-    "applications:signal.desktop",
-    "applications:ai-elementlabs.lmbionic.desktop",
-    "applications:Alacritty.desktop",
-    "applications:dev.zed.Zed.desktop",
-    "applications:unsloth-studio.desktop",
-    "applications:ai.opencode.desktop.desktop"
+    "applications:Alacritty.desktop"
 ]);
 
 print("plasma-layout: panels recreated");
